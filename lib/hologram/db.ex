@@ -2,6 +2,8 @@ defmodule Hologram.DB do
   @moduledoc false
 
   use Supervisor
+  use Hologram.DB.Adapter, Hologram.DB.QueryRunner
+  use Hologram.DB.Adapter, Hologram.DB.Writer
 
   require Hologram.Query
   require Logger
@@ -17,10 +19,8 @@ defmodule Hologram.DB do
   alias Hologram.DB.Instance
   alias Hologram.DB.Mapper
   alias Hologram.DB.Protocol
-  alias Hologram.DB.QueryRunner
   alias Hologram.DB.SchemaReconciler
   alias Hologram.DB.SQLQuery
-  alias Hologram.DB.Writer
   alias Hologram.Entity
   alias Hologram.Entity.Model
   alias Hologram.Entity.Validator

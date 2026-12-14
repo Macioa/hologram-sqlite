@@ -1,6 +1,7 @@
 defmodule Hologram.Template.Renderer do
   @moduledoc false
 
+  use Hologram.DB.Adapter, Hologram.DB.QueryRunner
   require Hologram.Query
   require Logger
 
@@ -15,7 +16,6 @@ defmodule Hologram.Template.Renderer do
   alias Hologram.Component.Derived, as: ComponentDerived
   alias Hologram.DB
   alias Hologram.DB.QueryCache
-  alias Hologram.DB.QueryRunner
   alias Hologram.Entity
   alias Hologram.Entity.Derived
   alias Hologram.Entity.NotIncluded
