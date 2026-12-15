@@ -1,6 +1,7 @@
 defmodule Hologram.Controller do
   @moduledoc false
 
+  use Hologram.DB.Adapter, Hologram.WriteBatch
   require Logger
 
   alias Hologram.Assets.ChunkRegistry
@@ -37,7 +38,6 @@ defmodule Hologram.Controller do
   alias Hologram.Sync.Frame
   alias Hologram.Sync.Request, as: SyncRequest
   alias Hologram.Template.Renderer
-  alias Hologram.WriteBatch
   alias Hologram.WriteBatch.Body, as: WriteBatchBody
   alias Phoenix.Controller
   alias Plug.Conn.WrapperError

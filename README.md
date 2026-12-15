@@ -1,127 +1,81 @@
-# Hologram
+<h1>Swarm: the same fight on native Hologram.DB and on the SQLite adapter</h1>
 
-Build full-stack web apps entirely in Elixir. Hologram rebuilds the Elixir runtime in the browser, so your client-side code runs as Elixir, with no JavaScript framework and no JavaScript to write.
+<section><h2>Overview</h2>
+<p>I was evaluating hologram for potential inclusion in a project of mine when I found out its Local-First functionality doesn't presently support Ecto. So I ran the following experiment:</p>
+<ol>
+<li>I created a plugin-style adapter for Hologram's native db layer</li>
+<li>I created a server-side SQLite (in-memory db) buffer adapter with the following features:
+<ol>
+<li>Requests run through SQLite first, only querying Ecto when data is not found</li>
+<li>An eventually consistent bus, mirroring Hologram's last-write-wins local-first, transfers data to Ecto with batch writes.</li>
+<li>Postgres reads are cached in SQLite</li>
+<li>A "session" like tracking system that clears SQLite data after client idling and bus transfer completion - avoiding buffer overload from prolonged use.</li>
+</ol></li>
+<li>I vibe-coded an SVG-based game where a character blasts thousands of entities - all db synced.</li>
+</ol>
+<h3>Results:</h3>
+<p><b>Benefits:</b></p>
+<ul>
+<li>Allows direct Local-First compatibility with Ecto</li>
+<li>7x faster query time, 2.8x more writes per second, 28-53x smaller write queue, 7.6x fewer Postgres transactions</li>
+</ul>
+<p><b>Drawbacks:</b></p>
+<ul>
+<li>Without extra handling or cooldowns, a server crash or overload means data loss</li>
+<li>Inherited SQLite limitations for data types, constraints, foreign keys. These must fall back to Postgres, eliminating the performance optimizations for advanced queries</li>
+<li>Significant complexity for handling invalid requests: the server has already replied before data can be validated. Additional pub-sub is required for reporting failed requests client side and, once again, performance optimizations are eliminated.</li>
+</ul>
+<p>It's essentially a Tim-Sort for database queries.</p>
+</section>
 
-Website: https://hologram.page
+<section><h2>Test overview</h2>
+<ul>
+<li>A wizard against 3,000 monsters for 30 seconds.</li>
+<li>Autopilot and a fixed seed make every run the same fight: 7,750 kills and 17,200 shots.</li>
+<li>Every kill and gem is saved as a row, up to 120 at a time.</li>
+<li>The next request waits for the answer to the last.</li>
+</ul>
+</section>
 
-## What it looks like
+<table><thead><tr><th></th><th>Whole fight in Postgres after</th><th>Typical server answer</th></tr></thead><tbody><tr><th>Native</th><td>85.3 s</td><td>814 ms</td></tr><tr><th>SQLite adapter</th><td>30.3 s</td><td>108 ms</td></tr></tbody></table>
 
-```elixir
-defmodule MyApp.CounterPage do
-  use Hologram.Page
+<h2>Videos</h2>
+<p>Grey ghosts are kills the server hasn't saved yet. Recording slows the browser, so the numbers on this page come from runs that weren't recorded.</p>
 
-  route "/counter"
+<b>Native Hologram.DB</b>
 
-  layout MyApp.MainLayout
+https://github.com/user-attachments/assets/3ee87921-8ae4-441e-9841-d3f143168783
 
-  def init(_params, component, _server) do
-    put_state(component, :count, 0)
-  end
+<b>SQLite adapter</b>
 
-  def template do
-    ~HOLO"""
-    <p>Count: {@count}</p>
-    <button $click="increment">+1</button>
-    """
-  end
+https://github.com/user-attachments/assets/39948475-0b63-4360-97e8-2dab29256f85
 
-  def action(:increment, _params, component) do
-    put_state(component, :count, component.state.count + 1)
-  end
-end
-```
+<a href="https://macioa.github.io/hologram-sqlite/sqlite/test_report/report.html"><img src="sqlite/test_report/charts/1_writes_waiting_to_be_saved.png" alt="Writes waiting to be saved"></a>
 
-The action runs in the browser, so the count updates instantly with no server round-trip.
+<a href="https://macioa.github.io/hologram-sqlite/sqlite/test_report/report.html"><img src="sqlite/test_report/charts/2_how_long_each_answer_took.png" alt="How long each answer took"></a>
 
-## Get started
+<a href="https://macioa.github.io/hologram-sqlite/sqlite/test_report/report.html"><img src="sqlite/test_report/charts/3_where_the_time_of_a_request_goes.png" alt="Where the time of a request goes"></a>
 
-- [Installation](https://hologram.page/docs/installation)
-- [Quick Start](https://hologram.page/docs/quick-start)
-- [Documentation](https://hologram.page/docs/architecture)
+<a href="https://macioa.github.io/hologram-sqlite/sqlite/test_report/report.html"><img src="sqlite/test_report/charts/4_time_of_one_database_call.png" alt="Time of one database call"></a>
 
-If Hologram looks interesting, star the repo to follow along. It helps more Elixir developers find the project.
+<a href="https://macioa.github.io/hologram-sqlite/sqlite/test_report/report.html"><img src="sqlite/test_report/charts/5_commits_in_postgres_for_one_fight.png" alt="Commits in Postgres for one fight"></a>
 
-## Community
+<section><h2>Rejected or lost requests (SQLite adapter)</h2><p>From the same evaluation: 3 runs of each test.</p><table><thead><tr><th>Test</th><th>Rejected</th><th>Lost</th></tr></thead><tbody>
+<tr><th>Notes reads and writes, 1 to 1,000 users</th><td>0</td><td>0</td></tr>
+<tr><th>Game fights, timed and recorded</th><td>0 errors</td><td>0: every kill, gem and shot reached Postgres</td></tr>
+<tr><th>Game fights while connected and while cut off</th><td>0</td><td>0: each kill, gem and shot reached Postgres exactly once</td></tr>
+<tr><th>A like whose answer was lost three times</th><td>&mdash;</td><td>Failed 3 of 3: not counted exactly once</td></tr>
+<tr><th>A server command sent while offline</th><td>&mdash;</td><td>Lost 3 of 3, the same on native: Hologram doesn't queue commands offline</td></tr>
+<tr><th>A deleted note staying deleted; both browsers matching Postgres</th><td>&mdash;</td><td>Failed 2 of 3, also 2 of 3 on native</td></tr>
+</tbody></table></section>
 
-- Elixir Forum: https://elixirforum.com/hologram
-- Discord: https://discord.gg/huJWNuqt8J
-- Slack: https://elixir-lang.slack.com/channels/hologram
+<section><h2>All numbers</h2><p>Lowest to highest over 3 runs each.</p><table><thead><tr><th></th><th>Native</th><th>SQLite adapter</th></tr></thead><tbody><tr><th>Answer, median</th><td>804 ms to 823 ms</td><td>106 ms to 118 ms</td></tr><tr><th>Answer, 95th percentile</th><td>919 ms to 1,171 ms</td><td>150 ms to 159 ms</td></tr><tr><th>Slowest answer</th><td>1,141 ms to 1,506 ms</td><td>194 ms to 443 ms</td></tr><tr><th>Whole fight in Postgres after</th><td>84.6 s to 85.4 s</td><td>30.2 s to 30.3 s</td></tr><tr><th>Writes answered a second</th><td>142 to 144</td><td>407 to 408</td></tr><tr><th>Most writes waiting</th><td>7,804 to 7,906</td><td>149 to 279</td></tr><tr><th>Postgres commits</th><td>19,069 to 19,379</td><td>2,504 to 2,736</td></tr><tr><th>Rows Postgres wrote</th><td>24,334 to 24,448</td><td>24,076 to 24,609</td></tr><tr><th>Rows Postgres fetched</th><td>352,780 to 375,137</td><td>142,041 to 148,511</td></tr><tr><th>Postgres log written</th><td>10.9 MB to 11.1 MB</td><td>9.8 MB to 10.2 MB</td></tr><tr><th>Frame, median</th><td>14 ms</td><td>7.0 ms</td></tr><tr><th>Frame, 99th percentile</th><td>28 ms</td><td>14 ms</td></tr></tbody></table></section>
 
-## Build in Public
-
-- LinkedIn: https://www.linkedin.com/in/bartblast/
-- X: https://x.com/Bart_Blast
-- Bluesky: https://bsky.app/profile/bartblast.com
-
-## Sponsors
-
-### Main Sponsor
-
-<a href="https://www.curiosum.com/?utm_source=github.com&utm_medium=sponsor-logo&utm_campaign=sponsoring_hologram" target="_blank">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".sponsors/curiosum_logo_white.png">
-    <source media="(prefers-color-scheme: light)" srcset=".sponsors/curiosum_logo_black.png">
-    <img src=".sponsors/curiosum_logo_black.png" alt="Curiosum" height="80">
-  </picture>
-</a>
-
-[Curiosum](https://www.curiosum.com/?utm_source=github.com&utm_medium=sponsor-logo&utm_campaign=sponsoring_hologram)
-
-### Milestone Sponsor
-
-<a href="https://erlef.org" target="_blank">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".sponsors/eef_logo_white.png">
-    <source media="(prefers-color-scheme: light)" srcset=".sponsors/eef_logo_black.png">
-    <img src=".sponsors/eef_logo_black.png" alt="Erlang Ecosystem Foundation" height="80">
-  </picture>
-</a>
-
-[Erlang Ecosystem Foundation](https://erlef.org)
-
-### Performance Sponsor
-
-<a href="https://www.evostore.no/" target="_blank">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".sponsors/evo_store_logo_white.svg">
-    <source media="(prefers-color-scheme: light)" srcset=".sponsors/evo_store_logo_black.svg">
-    <img src=".sponsors/evo_store_logo_black.svg" alt="Evo Store" height="52">
-  </picture>
-</a>
-
-[Evo Store](https://www.evostore.no/)
-
-### Innovation Partner
-
-<a href="https://sruplex.com" target="_blank">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".sponsors/sruplex_logo_white.svg">
-    <source media="(prefers-color-scheme: light)" srcset=".sponsors/sruplex_logo_black.svg">
-    <img src=".sponsors/sruplex_logo_black.svg" alt="Sruplex" height="40">
-  </picture>
-</a>
-
-[Sruplex](https://sruplex.com)
-
-### Framework Visionary
-
-* [@absowoot](https://github.com/absowoot)
-* Robert Urbańczyk, [@robertu](https://github.com/robertu)
-* Moss Piglet, [@moss-piglet](https://github.com/moss-piglet)
-
-### Early Adopter
-
-* Daniel Calancea, [@D4no0](https://github.com/D4no0)
-* [@pasila](https://github.com/pasila)
-* Jonatan Männchen, [@maennchen](https://github.com/maennchen)
-* James Harton, [@jimsynz](https://github.com/jimsynz)
-* Ian Asaff, [@montague](https://github.com/montague)
-* Max, [@Makesesama](https://github.com/Makesesama)
-
-Thank you to **all other** sponsors for supporting the project!
-
-If you find Hologram useful and would like to support its development, consider becoming a sponsor! Your contributions help improve the project and keep it alive.
-
-[Become a Sponsor](https://github.com/sponsors/bartblast)
-
-Thank you for your support!
+<section><h2>How to read this</h2><ul>
+<li><b>Same data in the end:</b> all 6 runs left the same 7,750 kills, 2,012 picked gems and 17,200 shots in Postgres, and 0 calls were refused.</li>
+<li><b>The adapter answers before Postgres has the write.</b> A crash loses what is still on its way, and a refused write is undone afterwards. Native has saved it when it answers.</li>
+<li><b>No counting in this fight.</b> The game takes its kill total from the run's own row. An earlier version counted the kill rows on every request, which took the adapter about 104 ms and native about 2 ms. The adapter still counts that slowly.</li>
+<li><b>One request at a time is the game's choice,</b> so this shows what waiting for each answer costs, not the most Postgres can take. Native would probably save more a second with several requests in parallel, which wasn't measured.</li>
+<li><b>Frames are the browser's work.</b> They're slower where more ghosts are waiting to be drawn.</li>
+<li><b>One player, one laptop,</b> with browser, server and Postgres on the same machine.</li>
+</ul></section>
