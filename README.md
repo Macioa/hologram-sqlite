@@ -24,6 +24,7 @@
 <li>Without extra handling or cooldowns, a server crash or overload means data loss</li>
 <li>Inherited SQLite limitations for data types, constraints, foreign keys. These must fall back to Postgres, eliminating the performance optimizations for advanced queries</li>
 <li>Significant complexity for handling invalid requests: the server has already replied before data can be validated. Additional pub-sub is required for reporting failed requests client side and, once again, performance optimizations are eliminated.</li>
+<li>This simple implementation creates a unique server-side SQLite instance for each user. This creates unnecessary overhead and reduces the effectiveness of the caching. For a production implementation, a per-node database with columns inspired by Rust's ownership model could improve the effectiveness and reduce limitations.</li>
 </ul>
 <p>It's essentially a Tim-Sort for database queries.</p>
 </section>
